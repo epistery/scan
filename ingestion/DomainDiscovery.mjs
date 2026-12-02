@@ -536,6 +536,12 @@ export default class DomainDiscovery {
       });
     }
 
+    // Identity references the organization DECLARES in its manifest — where to
+    // check it (a corporate identity file, a CorpID record, state registry ids,
+    // an epistery profile). Carried as declared pointers, never as verified
+    // facts: a reader follows the url and checks there.
+    for (const l of declaredIdentityLinks(manifest)) identityLinks.push({ ...l, at: now });
+
     // Extract queryable capabilities from manifest tools/endpoints/apis
     const extractedCapabilities = this._extractCapabilities(manifest);
 
@@ -784,7 +790,11 @@ export default class DomainDiscovery {
     // the estate's own identities — a check that was structurally false rather
     // than measuring anything.
     let agentEntity = null;
-    const CONTRACT_TYPES = new Set(['Agent', 'IdentityContract']);
+    // `Contract` too: an address scan has seen live on chain with code. A
+    // corporation's root is often a multisig (Rootz's is a Safe on Ethereum),
+    // which is a contract but not an epistery identity; it still answers "the
+    // identity the manifest names has an on-chain contract".
+    const CONTRACT_TYPES = new Set(['Agent', 'IdentityContract', 'Contract']);
     if (sig.digitalName) {
       agentEntity = await this.database.getEntity(sig.digitalName);
       signals.contractExists = {
@@ -1122,4 +1132,25 @@ export default class DomainDiscovery {
     }
     console.log('[discovery] Stopped polling');
   }
+}
+
+/**
+ * The identity pointers an AI Discovery manifest declares under
+ * `organization.identity` — { key: url | id | [ids] }. Returned as
+ * { relation, url?, value?, declared: true }; nothing here is verified.
+ */
+export function declaredIdentityLinks(manifest) {
+  const id = manifest?.organization?.identity;
+  if (!id || typeof id !== 'object' || Array.isArray(id)) return [];
+  const out = [];
+  for (const [relation, v] of Object.entries(id)) {
+    for (const item of (Array.isArray(v) ? v : [v])) {
+      if (typeof item !== 'string' || !item.trim()) continue;
+      const s = item.trim();
+      out.push(/^https:\/\//i.test(s)
+        ? { relation, url: s, declared: true }
+        : { relation, value: s, declared: true });
+    }
+  }
+  return out.slice(0, 20);
 }

@@ -2,6 +2,7 @@
 import { buildObjectDigest } from '../../lib/SchemaMaps.mjs';
 import { explorerUrl, shortAddress } from '../../lib/Explorers.mjs';
 import { verifySessionDeclaration } from '../../lib/SessionDeclaration.mjs';
+import { registeredName, pickName } from '../../lib/NameRegistry.mjs';
 
 const IDENTITY_SCHEMA = 'https://epistery.com/schema/Identity';
 
@@ -217,8 +218,20 @@ export default class IdentityContractInterpreter {
     // rather than one configured URL. No row → no name and no profile link;
     // we do not guess a host.
     const directory = await this._directoryRow(address);
-    metadata.name = metadata.identityName || directory?.name || null;
     metadata.namespace = directory?.domain || metadata.domain || null;
+    // The name is the registrar's binding, not the contract's own claim — a
+    // contract that lost its name still answers profileName() with it. See
+    // lib/NameRegistry.mjs. `declaredName` keeps what the contract says.
+    const registry = await registeredName({
+      namespace: metadata.namespace, address,
+      getContract: (a, abi) => connector.getContract(a, abi)
+    });
+    const picked = pickName({ registry, declared: metadata.identityName, directory: directory?.name });
+    metadata.declaredName = metadata.identityName || null;
+    metadata.name = picked.name;
+    metadata.nameSource = picked.nameSource;
+    metadata.registrar = picked.registrar;
+    if (!registry.answered) metadata.nameUnverified = registry.reason;
     metadata.profileUrl = (metadata.namespace && metadata.name)
       ? `https://${metadata.namespace}/@${metadata.name}` : null;
     metadata.homeUrl = metadata.namespace
